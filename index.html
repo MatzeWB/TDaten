@@ -140,11 +140,11 @@ Lade Daten...
   </article>
 
   <article>
-    <h3>Letzte 21 Tage</h3>
+    <h3>Letzte 7 Tage</h3>
     <div class="diesel-chart-frame" hidden>
-      <canvas id="diesel-chart-21d" role="img" aria-label="Dieselpreise der letzten 21 Tage"></canvas>
+      <canvas id="diesel-chart-7d" role="img" aria-label="Dieselpreise der letzten 7 Tage"></canvas>
     </div>
-    <p id="diesel-chart-21d-empty" class="diesel-chart-empty" hidden>Für diesen Zeitraum liegen keine gültigen Dieselpreise vor.</p>
+    <p id="diesel-chart-7d-empty" class="diesel-chart-empty" hidden>Für diesen Zeitraum liegen keine gültigen Dieselpreise vor.</p>
   </article>
 </section>
 
@@ -285,9 +285,9 @@ setInterval(ladePreise, 300000);
 
   // Felder, Farben und Bezeichnungen für alle drei Diagramme.
   const series = [
-    { field: "field1", label: "STAR Boxdorf", color: "#d82f60" },
-    { field: "field2", label: "Shell WB",     color: "#1665ad" },
-    { field: "field3", label: "HEM Hansa",    color: "#21804a" }
+    { field: "field1", label: "STAR", color: "#d82f60" },
+    { field: "field2", label: "Shell", color: "#1665ad" },
+    { field: "field3", label: "HEM", color: "#21804a" }
   ];
 
   const status = document.getElementById("diesel-history-status");
@@ -318,7 +318,7 @@ setInterval(ladePreise, 300000);
       label: hourLabel },
     { days: 3, id: "diesel-chart-3d", title: "Datum und Stunde",
       label: x => [date.format(x), hourLabel(x)] },
-    { days: 21, id: "diesel-chart-21d", title: "Datum", label: x => date.format(x) }
+    { days: 7, id: "diesel-chart-7d", title: "Datum", label: x => date.format(x) }
   ];
 
   // Chart.js erst nach dem Start der Tankstellenabfrage laden; bei Fehler erneut versuchen.
@@ -512,7 +512,7 @@ setInterval(ladePreise, 300000);
       const Chart = await loadChartJs();
       const until = Date.now();
       const points = [];
-      await readRange(until - 21 * DAY, until, points, controller.signal);
+      await readRange(until - 7 * DAY, until, points, controller.signal);
       points.sort((a, b) => a.x - b.x);
       for (const period of periods) {
         const from = until - period.days * DAY;
