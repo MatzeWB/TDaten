@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Kraftstoffpreise</title>
+<style>
+body {
+font-family: Arial, sans-serif;
+background-color: #f4f6f8;
+padding: 15px;
+}
+h1 {
+text-align: center;
+font-size: clamp(32px, 6vw, 64px);
+font-weight: 800;
+margin-bottom: 20px;
+}
+.container {
+max-width: 600px;
+margin: 0 auto;
+}
+.station {
+display: flex;
+justify-content: space-between;
+align-items: center;
+background: white;
+padding: 18px;
+margin: 10px 0;
+border-radius: 10px;
+box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+font-size: 24px;
+font-weight: bold;
+}
+.separator {
+border-top: 6px solid #999;
+margin-top: 40px;
+}
+.name {
+text-align: left;
+}
+.price {
+text-align: right;
+min-width: 110px;
+}
+.cheapest {
+background-color: #d4edda;
+}
+.expensive {
+background-color: #f8d7da;
+}
+.closed {
+color: #888888;
+background-color: #eeeeee;
+}
+.debug {
+margin-top: 20px;
+font-size: 14px;
+color: red;
+white-space: pre-wrap;
+}
+@media (max-width: 600px) {
+.station {
+font-size: 18px;
+padding: 14px;
+}
+}
+</style>
+<style>
+/* Nur der neue Verlaufsbereich wird gestaltet. */
+#diesel-history {
+  max-width: 900px;
+  margin: 40px auto 0;
+  color: #263238;
+}
+#diesel-history h2,
+#diesel-history h3 {
+  text-align: center;
+}
+#diesel-history h3 {
+  margin: 0 0 12px;
+  font-size: clamp(18px, 3.5vw, 26px);
+}
+#diesel-history article {
+  box-sizing: border-box;
+  min-width: 0;
+  margin: 0 0 24px;
+  padding: clamp(8px, 2vw, 18px);
+  background: white;
+  border-radius: 10px;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+}
+#diesel-history .diesel-chart-frame {
+  position: relative;
+  width: 100%;
+  height: clamp(240px, 46vw, 400px);
+}
+#diesel-history [hidden],
+#diesel-history-status:empty {
+  display: none;
+}
+#diesel-history-status,
+#diesel-history .diesel-chart-empty {
+  text-align: center;
+  font-size: 15px;
+}
+#diesel-history-status.has-error {
+  color: #9d2525;
+}
+</style>
+</head>
+<body>
+
+<h1>Diesel-Preise</h1>
+
+<div class="container" id="output">
+Lade Daten...
+</div>
+
+<div id="debug" class="debug"></div>
+
+<section id="diesel-history" aria-labelledby="diesel-history-title">
+
+  <p id="diesel-history-status" role="status">Lade Dieselpreisverlauf ...</p>
+
+  <article>
+    <h3>Letzte 24 Stunden</h3>
+    <div class="diesel-chart-frame" hidden>
+      <canvas id="diesel-chart-24h" role="img" aria-label="Dieselpreise der letzten 24 Stunden"></canvas>
+    </div>
+    <p id="diesel-chart-24h-empty" class="diesel-chart-empty" hidden>Für diesen Zeitraum liegen keine gültigen Dieselpreise vor.</p>
+  </article>
+
+  <article>
+    <h3>Letzte 3 Tage</h3>
+    <div class="diesel-chart-frame" hidden>
+      <canvas id="diesel-chart-3d" role="img" aria-label="Dieselpreise der letzten 3 Tage"></canvas>
+    </div>
+    <p id="diesel-chart-3d-empty" class="diesel-chart-empty" hidden>Für diesen Zeitraum liegen keine gültigen Dieselpreise vor.</p>
+  </article>
+
+  <article>
+    <h3>Letzte 21 Tage</h3>
+    <div class="diesel-chart-frame" hidden>
+      <canvas id="diesel-chart-21d" role="img" aria-label="Dieselpreise der letzten 21 Tage"></canvas>
+    </div>
+    <p id="diesel-chart-21d-empty" class="diesel-chart-empty" hidden>Für diesen Zeitraum liegen keine gültigen Dieselpreise vor.</p>
+  </article>
+</section>
+
+<script>
+const stationList = [
+{ id: "005056ba-7cb6-1ed2-bceb-5db7af7c4d1b", name: "STAR Boxdorf" },
+{ id: "bf39a8a9-49f8-4a9a-9f47-eb13aeac3d04", name: "OIL Radebeul" },
+{ id: "8d439c5f-ff9e-4904-8c4a-e586e86f0f58", name: "Shell Weinböhla" },
+{ id: "2754e744-4938-4a6c-8b7f-55a54a1ec57a", name: "ARAL Coswig" },
+{ id: "e1a15081-260f-9107-e040-0b0a3dfe563c", name: "HEM Hansastraße" },
+{ id: "6e661e05-fe9a-46d0-8b33-e31f13fac7b9", name: "AGIP Flughafen" },
+{ id: "4ca0f011-2d22-4ff6-832e-cee46038aaa2", name: "Sprint Meißen" },
+{ id: "e1a15081-251e-9107-e040-0b0a3dfe563c", name: "HEM Lichtenau" }
+];
+
+// 👉 IDs absichern
+const validIds = stationList
+.map(s => s.id)
+.filter(id => /^[0-9a-f-]{36}$/.test(id));
+
+const ids = validIds.join(",");
+
+const part1 = "MjE1NmEyMmMtNDkzZi00NzIw";
+const part2 = "LWE3YmMtOGRhNjU1OTkxMjY3";
+const apiKey = atob(part1 + part2);
+
+const apiUrl = `https://creativecommons.tankerkoenig.de/json/prices.php?ids=${ids}&apikey=${apiKey}`;
+
+async function ladePreise() {
+const fuelType = "diesel";
+
+const debugDiv = document.getElementById("debug");
+debugDiv.innerHTML = "";
+
+try {
+const response = await fetch(apiUrl);
+const data = await response.json();
+
+if (!data || data.ok !== true) {
+throw new Error("API Fehler: " + (data.message || "unbekannt"));
+}
+
+if (!data.prices) {
+throw new Error("Keine Preisdaten vorhanden");
+}
+
+const container = document.getElementById("output");
+container.innerHTML = "";
+
+const stationen = data.prices;
+
+let prices = [];
+let missingStations = [];
+
+// 👉 Preise sammeln (nur gültige Zahlen)
+stationList.forEach(entry => {
+if (entry.name === "HEM Lichtenau") return;
+
+const station = stationen[entry.id];
+
+if (!station) {
+missingStations.push(entry.name);
+return;
+}
+
+if (station.status === "open" && typeof station[fuelType] === "number") {
+prices.push(station[fuelType]);
+}
+});
+
+let minPrice = null;
+let maxPrice = null;
+
+if (prices.length > 0) {
+minPrice = Math.min(...prices);
+maxPrice = Math.max(...prices);
+}
+
+// 👉 Anzeige
+stationList.forEach(entry => {
+const station = stationen[entry.id];
+
+if (station && typeof station[fuelType] === "number") {
+
+const price = station[fuelType];
+
+const div = document.createElement("div");
+div.className = "station";
+
+if (entry.name === "HEM Lichtenau") {
+div.classList.add("separator");
+}
+
+if (station.status !== "open") {
+div.classList.add("closed");
+}
+
+if (station.status === "open" && entry.name !== "HEM Lichtenau" && minPrice !== null) {
+if (price === minPrice) div.classList.add("cheapest");
+if (price === maxPrice) div.classList.add("expensive");
+}
+
+div.innerHTML = `
+<div class="name">${entry.name}${station.status !== "open" ? " (geschlossen)" : ""}:</div>
+<div class="price">${price.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €</div>
+`;
+
+container.appendChild(div);
+}
+});
+
+// 👉 Debug-Ausgabe
+if (missingStations.length > 0) {
+debugDiv.innerHTML =
+"⚠️ Fehlende Daten für:\n" + missingStations.join("\n");
+}
+
+} catch (error) {
+document.getElementById("output").innerHTML = "Fehler beim Laden der Daten.";
+debugDiv.innerHTML = "❌ " + error.message;
+
+console.error("DETAIL:", error);
+}
+}
+
+ladePreise();
+setInterval(ladePreise, 300000);
+</script>
+
+<script>
+(() => {
+  "use strict";
+
+  const DAY = 86400000;
+  const LIMIT = 8000;
+  const endpoint = "https://api.thingspeak.com/channels/3632688/feeds.json";
+  const readKey = "JSLFR1WC8NKVHKBA";
+
+  // Felder, Farben und Bezeichnungen für alle drei Diagramme.
+  const series = [
+    { field: "field1", label: "STAR Boxdorf", color: "#d82f60" },
+    { field: "field2", label: "Shell WB",     color: "#1665ad" },
+    { field: "field3", label: "HEM Hansa",    color: "#21804a" }
+  ];
+
+  const status = document.getElementById("diesel-history-status");
+  const charts = new Map();
+  let loading = false;
+
+  const berlin = { timeZone: "Europe/Berlin" };
+  const clock = new Intl.DateTimeFormat("de-DE", {
+    ...berlin, hour: "2-digit", minute: "2-digit", hourCycle: "h23"
+  });
+  const date = new Intl.DateTimeFormat("de-DE", {
+    ...berlin, day: "2-digit", month: "2-digit"
+  });
+  const tooltipDate = new Intl.DateTimeFormat("de-DE", {
+    ...berlin, dateStyle: "medium", timeStyle: "long", hourCycle: "h23"
+  });
+  const euros = new Intl.NumberFormat("de-DE", {
+    style: "currency", currency: "EUR",
+    minimumFractionDigits: 2, maximumFractionDigits: 2
+  });
+
+  // Neu: Für die X-Achsen nur die Stunde der deutschen Ortszeit anzeigen.
+  const hourLabel = x => clock.formatToParts(x)
+    .find(part => part.type === "hour").value;
+
+  const periods = [
+    { days: 1, id: "diesel-chart-24h", title: "Uhrzeit",
+      label: hourLabel },
+    { days: 3, id: "diesel-chart-3d", title: "Datum und Stunde",
+      label: x => [date.format(x), hourLabel(x)] },
+    { days: 21, id: "diesel-chart-21d", title: "Datum", label: x => date.format(x) }
+  ];
+
+  // Chart.js erst nach dem Start der Tankstellenabfrage laden; bei Fehler erneut versuchen.
+  function loadChartJs() {
+    if (typeof window.Chart === "function") return Promise.resolve(window.Chart);
+    return new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/chart.js@4.5.1/dist/chart.umd.min.js";
+      script.async = true;
+      const timeout = setTimeout(() => finish("Zeitüberschreitung beim Laden von Chart.js."), 12000);
+
+      function finish(message) {
+        clearTimeout(timeout);
+        script.onload = null;
+        script.onerror = null;
+        if (message || typeof window.Chart !== "function") {
+          script.remove();
+          reject(new Error(message || "Chart.js ist nicht verfügbar."));
+        } else {
+          resolve(window.Chart);
+        }
+      }
+
+      script.onload = () => finish();
+      script.onerror = () => finish("Chart.js konnte nicht geladen werden.");
+      document.head.appendChild(script);
+    });
+  }
+
+  // ThingSpeak erwartet UTC-Grenzen mit Sekundenauflösung und ohne ISO-T/Z.
+  function apiDate(ms) {
+    return new Date(ms).toISOString().slice(0, 19).replace("T", " ");
+  }
+
+  // Fehlende oder ungültige Preise unterbrechen nur die Kurve des jeweiligen Felds.
+  function parsePrice(raw) {
+    const number = typeof raw === "number" ? raw :
+      typeof raw === "string" && /^\d+(?:\.\d+)?$/.test(raw.trim()) ? Number(raw) : NaN;
+    return Number.isFinite(number) && number > 0 ? number : null;
+  }
+
+  // Bei Erreichen des Limits das Zeitfenster teilen, bevor Werte gefiltert werden.
+  async function readRange(from, until, output, signal) {
+    const url = new URL(endpoint);
+    url.search = new URLSearchParams({
+      api_key: readKey,
+      results: String(LIMIT),
+      timezone: "Etc/UTC",
+      start: apiDate(from - 1000),
+      end: apiDate(until + 1000)
+    }).toString();
+
+    const response = await fetch(url, { signal, cache: "no-store" });
+    if (!response.ok) throw new Error(`ThingSpeak antwortet mit HTTP ${response.status}.`);
+    const data = await response.json();
+    if (!Array.isArray(data?.feeds)) {
+      throw new Error("ThingSpeak liefert keinen gültigen Feed. Bitte Kanal und Leseschlüssel prüfen.");
+    }
+
+    if (data.feeds.length >= LIMIT) {
+      if (until - from <= 60000) {
+        throw new Error("ThingSpeak liefert auch für ein kurzes Teilfenster zu viele Einträge.");
+      }
+      const mid = Math.floor((from + until) / 2000) * 1000;
+      await readRange(from, mid, output, signal);
+      await readRange(mid, until, output, signal);
+      return;
+    }
+
+    for (const feed of data.feeds) {
+      if (typeof feed?.created_at !== "string") continue;
+      const x = Date.parse(feed.created_at);
+      // Halb offene Zeitfenster: Einträge am Teilungspunkt nur einmal übernehmen.
+      if (!Number.isFinite(x) || x < from || x >= until) continue;
+      output.push({
+        x,
+        values: series.map(item => parsePrice(feed[item.field]))
+      });
+    }
+  }
+
+  // Leere Diagramme ausblenden, vorhandene Charts aktualisieren statt überlagern.
+  function renderChart(Chart, period, data, from, until) {
+    const canvas = document.getElementById(period.id);
+    const frame = canvas.parentElement;
+    const empty = document.getElementById(`${period.id}-empty`);
+    const existing = charts.get(period.id);
+    const hasPrices = data.some(point => point.values.some(value => value !== null));
+    frame.hidden = !hasPrices;
+    empty.hidden = hasPrices;
+
+    if (!hasPrices) {
+      if (existing) existing.destroy();
+      charts.delete(period.id);
+      return;
+    }
+
+    const seriesData = series.map((item, index) =>
+      data.map(point => ({ x: point.x, y: point.values[index] }))
+    );
+
+    if (existing) {
+      existing.data.datasets.forEach((dataset, index) => {
+        dataset.data = seriesData[index];
+      });
+      existing.options.scales.x.min = from;
+      existing.options.scales.x.max = until;
+      existing.update("none");
+      return;
+    }
+
+    charts.set(period.id, new Chart(canvas, {
+      type: "line",
+      data: {
+        datasets: series.map((item, index) => ({
+          data: seriesData[index],
+          label: item.label,
+          borderColor: item.color,
+          backgroundColor: item.color,
+          borderWidth: 2, pointRadius: 2, pointHoverRadius: 5,
+          fill: false, tension: 0, spanGaps: false
+        }))
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        parsing: false, locale: "de-DE",
+        interaction: { mode: "nearest", axis: "x", intersect: false },
+        events: ["mousemove", "mouseout", "click", "touchstart", "touchmove"],
+        plugins: {
+          legend: { display: true },
+          decimation: { enabled: false },
+          tooltip: {
+            callbacks: {
+              title: items => items.length ? tooltipDate.format(items[0].parsed.x) : "",
+              label: item => `${item.dataset.label}: ${euros.format(item.parsed.y)}`
+            }
+          }
+        },
+        scales: {
+          x: {
+            type: "linear",
+            min: from,
+            max: until,
+            title: {
+              display: true,
+              text: period.title,
+              color: "#263238"
+            },
+
+            afterBuildTicks(scale) {
+              // Nur im 24-Stunden-Diagramm Achsenmarken auf volle Stunden setzen.
+              if (period.days !== 1) return;
+
+              const HOUR = 60 * 60 * 1000;
+              const firstHour = Math.ceil(scale.min / HOUR) * HOUR;
+
+              scale.ticks = [];
+              for (let time = firstHour; time <= scale.max; time += HOUR) {
+                scale.ticks.push({ value: time });
+              }
+            },
+
+            ticks: {
+              maxTicksLimit: period.days === 1 ? 25 : period.days === 3 ? 6 : 8,
+              autoSkip: true,
+              maxRotation: 0,
+              color: "#263238",
+              callback: period.label
+            }
+          },
+          y: {
+            type: "linear", beginAtZero: false, grace: 0.01,
+            title: { display: true, text: "Dieselpreis in Euro", color: "#263238" },
+            ticks: {
+              precision: 2, maxTicksLimit: 6, color: "#263238",
+              callback: value => euros.format(value)
+            }
+          }
+        }
+      }
+    }));
+  }
+
+  // Eine gemeinsame Historie laden; der Tankerkönig-Timer bleibt davon unabhängig.
+  async function refreshHistory() {
+    if (loading) return;
+    loading = true;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 60000);
+    try {
+      const Chart = await loadChartJs();
+      const until = Date.now();
+      const points = [];
+      await readRange(until - 21 * DAY, until, points, controller.signal);
+      points.sort((a, b) => a.x - b.x);
+      for (const period of periods) {
+        const from = until - period.days * DAY;
+        renderChart(Chart, period, points.filter(point => point.x >= from), from, until);
+      }
+      status.textContent = "";
+      status.classList.remove("has-error");
+    } catch (error) {
+      status.textContent = "Der Dieselpreisverlauf konnte nicht geladen werden." +
+        (charts.size ? " Die zuletzt geladenen Diagramme bleiben sichtbar." : "");
+      status.classList.add("has-error");
+      console.error("Dieselpreisverlauf (ThingSpeak/Chart.js):", error);
+    } finally {
+      clearTimeout(timeout);
+      loading = false;
+    }
+  }
+
+  refreshHistory();
+  setInterval(refreshHistory, 300000);
+})();
+</script>
+</body>
+</html>
